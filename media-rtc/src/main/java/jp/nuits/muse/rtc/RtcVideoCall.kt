@@ -121,6 +121,7 @@ class RtcMediaSession(
     val lost = CompletableDeferred<Unit>()
     val remoteBye = CompletableDeferred<Unit>()
 
+    private val videoReorder = RtpReorderBuffer()
     private val h264 = H264Depacketizer()
     private val rxLock = Any()
     private val txLock = Any()
@@ -406,13 +407,15 @@ class RtcMediaSession(
                     onAudio48k(pcm48)
                 }
                 H264_PT -> {
-                    val unit = h264.push(packet)
-                    if (h264.needsKeyframe) {
-                        requestKeyframe()
-                    }
-                    if (unit != null) {
-                        videoDims = RtpCodec.spsDimensions(unit) ?: videoDims
-                        onVideoUnit(unit, videoDims)
+                    for (ordered in videoReorder.push(packet, System.nanoTime() / 1_000_000L)) {
+                        val unit = h264.push(ordered)
+                        if (h264.needsKeyframe) {
+                            requestKeyframe()
+                        }
+                        if (unit != null) {
+                            videoDims = RtpCodec.spsDimensions(unit) ?: videoDims
+                            onVideoUnit(unit, videoDims)
+                        }
                     }
                 }
             }
